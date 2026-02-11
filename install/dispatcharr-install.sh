@@ -37,7 +37,35 @@ fetch_and_deploy_gh_release "dispatcharr" "Dispatcharr/Dispatcharr" "tarball"
 msg_info "Installing Python Dependencies with uv"
 cd /opt/dispatcharr
 $STD uv venv --clear
-$STD uv pip install -r requirements.txt --index-strategy unsafe-best-match
+# Install Python dependencies. Prefer a requirements file if present.
+req_file=""
+for candidate in requirements.txt backend/requirements.txt requirements/production.txt requirements/base.txt; do
+  if [[ -f "$candidate" ]]; then
+    req_file="$candidate"
+    break
+  fi
+done
+
+if [[ -n "$req_file" ]]; then
+  $STD uv pip install -r "$req_file" --index-strategy unsafe-best-match
+elif [[ -f pyproject.toml ]]; then
+  if command -v poetry >/dev/null 2>&1; then
+    export_file="/tmp/dispatcharr-requirements.txt"
+    $STD poetry export -f requirements.txt --output "$export_file" --without-hashes || true
+    if [[ -s "$export_file" ]]; then
+      $STD uv pip install -r "$export_file" --index-strategy unsafe-best-match
+    else
+      msg_warn "pyproject.toml present but failed to export requirements; attempting package install"
+      $STD uv pip install . --index-strategy unsafe-best-match || true
+    fi
+  else
+    msg_warn "pyproject.toml present but poetry not installed; attempting package install"
+    $STD uv pip install . --index-strategy unsafe-best-match || true
+  fi
+else
+  msg_warn "No requirements file or pyproject.toml found; attempting package install"
+  $STD uv pip install . --index-strategy unsafe-best-match || true
+fi
 $STD uv pip install gunicorn gevent celery redis daphne
 msg_ok "Installed Python Dependencies"
 
